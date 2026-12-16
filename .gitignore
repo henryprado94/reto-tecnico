@@ -1,0 +1,5 @@
+.env
+ms-matrix-qr/
+ms-matrix-stats/
+fe-matrix-dashboard/
+.DS_Store

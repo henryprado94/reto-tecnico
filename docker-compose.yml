@@ -1,0 +1,77 @@
+# matrix-platform: the three services on a private network.
+name: matrix-platform
+
+services:
+  ms-matrix-stats:
+    build: ./ms-matrix-stats
+    image: ms-matrix-stats
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env}
+    # Not published: only reachable inside the network.
+    networks: [matrix-net]
+    restart: unless-stopped
+
+  ms-matrix-qr:
+    build: ./ms-matrix-qr
+    image: ms-matrix-qr
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env}
+      AUTH_USERNAME: ${AUTH_USERNAME:?copy .env.example to .env}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:?copy .env.example to .env}
+      STATS_URL: http://ms-matrix-stats:3000
+    ports:
+      - "127.0.0.1:${QR_PORT:-8081}:8080"
+    depends_on:
+      ms-matrix-stats:
+        condition: service_healthy
+    networks: [matrix-net]
+    restart: unless-stopped
+
+  fe-matrix-dashboard:
+    build: ./fe-matrix-dashboard
+    image: fe-matrix-dashboard
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    depends_on:
+      ms-matrix-qr:
+        condition: service_healthy
+      ms-matrix-stats:
+        condition: service_healthy
+    networks: [matrix-net]
+    restart: unless-stopped
+
+  # End-to-end tests: docker compose run --rm e2e
+  e2e:
+    image: node:24-alpine
+    profiles: [test]
+    volumes:
+      - ./e2e:/e2e:ro
+    environment:
+      BASE_URL: http://fe-matrix-dashboard:8080
+      AUTH_USERNAME: ${AUTH_USERNAME:-}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-}
+    command: ["node", "--test", "/e2e/platform.test.ts"]
+    depends_on:
+      fe-matrix-dashboard:
+        condition: service_healthy
+    networks: [matrix-net]
+
+  # Load test: docker compose run --rm bench
+  bench:
+    image: node:24-alpine
+    profiles: [test]
+    volumes:
+      - ./bench:/bench:ro
+    environment:
+      BASE_URL: http://fe-matrix-dashboard:8080
+      AUTH_USERNAME: ${AUTH_USERNAME:-}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-}
+    command: ["node", "/bench/load.ts"]
+    depends_on:
+      fe-matrix-dashboard:
+        condition: service_healthy
+    networks: [matrix-net]
+
+networks:
+  matrix-net:
+    driver: bridge
