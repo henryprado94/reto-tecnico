@@ -19,6 +19,9 @@ services:
       AUTH_USERNAME: ${AUTH_USERNAME:?copy .env.example to .env}
       AUTH_PASSWORD: ${AUTH_PASSWORD:?copy .env.example to .env}
       STATS_URL: http://ms-matrix-stats:3000
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-8h}
+      COOKIE_SECURE: "false" # local runs use plain HTTP
     ports:
       - "127.0.0.1:${QR_PORT:-8081}:8080"
     depends_on:
@@ -40,33 +43,33 @@ services:
     networks: [matrix-net]
     restart: unless-stopped
 
-  # End-to-end tests: docker compose run --rm e2e
-  e2e:
+  # Integration tests: docker compose run --rm integration-tests
+  integration-tests:
     image: node:24-alpine
     profiles: [test]
     volumes:
-      - ./e2e:/e2e:ro
+      - ./integration-tests:/tests:ro
     environment:
       BASE_URL: http://fe-matrix-dashboard:8080
       AUTH_USERNAME: ${AUTH_USERNAME:-}
       AUTH_PASSWORD: ${AUTH_PASSWORD:-}
-    command: ["node", "--test", "/e2e/platform.test.ts"]
+    command: ["node", "--test", "/tests/platform-api-flow.integration.test.ts"]
     depends_on:
       fe-matrix-dashboard:
         condition: service_healthy
     networks: [matrix-net]
 
-  # Load test: docker compose run --rm bench
-  bench:
+  # Performance tests: docker compose run --rm performance-tests
+  performance-tests:
     image: node:24-alpine
     profiles: [test]
     volumes:
-      - ./bench:/bench:ro
+      - ./performance-tests:/tests:ro
     environment:
       BASE_URL: http://fe-matrix-dashboard:8080
       AUTH_USERNAME: ${AUTH_USERNAME:-}
       AUTH_PASSWORD: ${AUTH_PASSWORD:-}
-    command: ["node", "/bench/load.ts"]
+    command: ["node", "/tests/api-load.perf.ts"]
     depends_on:
       fe-matrix-dashboard:
         condition: service_healthy

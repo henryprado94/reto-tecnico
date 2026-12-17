@@ -1,0 +1,84 @@
+# Local simulation of a cloud deployment (not a Google Cloud emulator):
+# services talk over HTTPS public names, listen on the port the platform gives
+# them, run with limited resources and use a Secure cookie.
+name: matrix-cloudsim
+
+x-limits: &limits
+  cpus: 1
+  mem_limit: 512m
+
+services:
+  certs:
+    image: alpine:3
+    volumes: [certs:/certs]
+    command:
+      - sh
+      - -c
+      - >
+        test -f /certs/cert.pem && exit 0;
+        apk add -q openssl && openssl req -x509 -newkey rsa:2048 -nodes -days 2
+        -subj /CN=cloud.test -addext subjectAltName=DNS:qr.cloud.test,DNS:stats.cloud.test
+        -keyout /certs/key.pem -out /certs/cert.pem && chmod 644 /certs/*.pem
+
+  edge:
+    image: nginx:alpine
+    volumes:
+      - certs:/certs:ro
+      - ./edge.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      certs: { condition: service_completed_successfully }
+      ms-matrix-qr: { condition: service_healthy }
+      ms-matrix-stats: { condition: service_healthy }
+    networks:
+      default:
+        aliases: [qr.cloud.test, stats.cloud.test]
+
+  ms-matrix-stats:
+    <<: *limits
+    image: ms-matrix-stats
+    environment:
+      PORT: 8080
+      JWT_SECRET: &secret cloud-simulation-secret-of-32-chars-min
+
+  ms-matrix-qr:
+    <<: *limits
+    image: ms-matrix-qr
+    volumes: [certs:/certs:ro]
+    environment:
+      PORT: 8080
+      JWT_SECRET: *secret
+      AUTH_USERNAME: demo
+      AUTH_PASSWORD: matrix-demo-2026
+      STATS_URL: https://stats.cloud.test
+      SSL_CERT_FILE: /certs/cert.pem # trust the simulated certificate
+    depends_on:
+      certs: { condition: service_completed_successfully }
+
+  fe-matrix-dashboard:
+    <<: *limits
+    image: fe-matrix-dashboard
+    environment:
+      PORT: 8080
+      API_SCHEME: https
+      QR_API_HOST: qr.cloud.test
+      QR_API_PORT: 443
+      STATS_API_HOST: stats.cloud.test
+      STATS_API_PORT: 443
+    ports: ["127.0.0.1:${SIM_PORT:-8090}:8080"]
+    depends_on:
+      edge: { condition: service_started }
+
+  integration-tests:
+    image: node:24-alpine
+    profiles: [test]
+    volumes: [../integration-tests:/tests:ro]
+    environment:
+      BASE_URL: http://fe-matrix-dashboard:8080
+      AUTH_USERNAME: demo
+      AUTH_PASSWORD: matrix-demo-2026
+    command: ["node", "--test", "/tests/platform-api-flow.integration.test.ts"]
+    depends_on:
+      fe-matrix-dashboard: { condition: service_healthy }
+
+volumes:
+  certs:

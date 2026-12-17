@@ -1,0 +1,5 @@
+# Same line endings on Windows, macOS and Linux: CRLF would break shell scripts
+# and configuration files used inside Linux containers.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

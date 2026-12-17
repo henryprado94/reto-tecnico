@@ -15,9 +15,24 @@ Navegador ──> fe-matrix-dashboard (Nginx + React)
 2. Envía la rotada, Q y R a `ms-matrix-stats`.
 3. `ms-matrix-stats` devuelve máximo, mínimo, promedio, suma y si alguna es diagonal.
 
-## Requisitos
+## Requisitos previos
 
-Docker con Docker Compose. No hace falta instalar Go ni Node.
+| Requisito | Detalle |
+|---|---|
+| Sistema | Windows 10/11, macOS o Linux |
+| Docker | 24 o superior, con Docker Compose v2, en ejecución. En Windows, Docker Desktop con WSL 2 |
+| Memoria para Docker | 8 GB recomendados: compilar `typia` consume bastante |
+| Git | Solo si clonas los repositorios; con el .zip no hace falta |
+| Puertos libres | 8080 (web) y 8081 (API de Go) |
+| Internet | En la primera construcción |
+
+No hace falta instalar Go ni Node. En Windows, los comandos `docker` funcionan en
+PowerShell; los scripts `.sh` (calidad y arranque en frío) se ejecutan desde Git
+Bash, que viene con Git. Comprobar Docker:
+
+```bash
+docker compose version
+```
 
 ## Repositorios
 
@@ -30,6 +45,15 @@ matrix-platform/
 └── fe-matrix-dashboard/
 ```
 
+## Carpetas de la plataforma
+
+| Carpeta | Contenido |
+|---|---|
+| [integration-tests](integration-tests/README.md) | Pruebas de integración de los tres servicios |
+| [performance-tests](performance-tests/README.md) | Carga, latencia y arranque en frío |
+| `cloud-sim` | Simulación de un despliegue en la nube |
+| `quality` | Code smells, duplicación y vulnerabilidades |
+
 ## Levantar
 
 1. Crear la configuración:
@@ -38,7 +62,8 @@ matrix-platform/
 cp .env.example .env
 ```
 
-2. Construir y arrancar (las pruebas unitarias corren durante la construcción):
+2. Construir y arrancar (las pruebas unitarias corren durante la construcción; la
+   primera vez tarda varios minutos):
 
 ```bash
 docker compose up --build -d
@@ -61,7 +86,7 @@ Son las de `.env.example`, solo para uso local. Cámbialas antes de desplegar.
 - **Rotar y factorizar QR** pasa por Go y Node.
 - **Solo estadísticas** llama directo a Node.
 
-### Desde la terminal
+### Desde la terminal (macOS, Linux o Git Bash)
 
 La API de Go también está en el puerto 8081. Obtener un token:
 
@@ -75,19 +100,56 @@ Usarlo (reemplaza `TOKEN`):
 curl -s localhost:8081/api/v1/matrix/qr -H 'Authorization: Bearer TOKEN' -H 'Content-Type: application/json' -d '{"matrix":[[1,2],[3,4],[5,6]]}'
 ```
 
+### Desde PowerShell (Windows)
+
+```powershell
+$login = Invoke-RestMethod -Method Post -Uri http://localhost:8081/api/v1/auth/login -ContentType 'application/json' -Body '{"username":"demo","password":"matrix-demo-2026"}'
+Invoke-RestMethod -Method Post -Uri http://localhost:8081/api/v1/matrix/qr -Headers @{ Authorization = "Bearer $($login.token)" } -ContentType 'application/json' -Body '{"matrix":[[1,2],[3,4],[5,6]]}' | ConvertTo-Json -Depth 6
+```
+
 ## Probar
 
 Unitarias y de integración: se ejecutan en `docker compose build`.
-De extremo a extremo, con la plataforma construida:
+De integración entre los tres servicios, con la plataforma construida:
 
 ```bash
-docker compose run --rm e2e
+docker compose run --rm integration-tests
 ```
 
-Carga y latencia:
+De rendimiento (carga y latencia):
 
 ```bash
-docker compose run --rm bench
+docker compose run --rm performance-tests
+```
+
+## Calidad y seguridad
+
+La construcción de cada imagen exige el 100% de cobertura. Para revisar code
+smells, duplicación y vulnerabilidades:
+
+```bash
+sh quality/quality-and-security-check.sh
+```
+
+## Simulación de nube en local
+
+Reproduce las condiciones de un despliegue: HTTPS entre servicios, puerto
+asignado por la plataforma, recursos limitados y cookie `Secure`. No es un
+emulador de Google Cloud. Requiere las imágenes ya construidas
+(`docker compose build`).
+
+```bash
+docker compose -f cloud-sim/docker-compose.yml up -d --wait fe-matrix-dashboard
+```
+
+La web queda en <http://localhost:8090>. Probar y detener:
+
+```bash
+docker compose -f cloud-sim/docker-compose.yml run --rm integration-tests
+```
+
+```bash
+docker compose -f cloud-sim/docker-compose.yml down -v
 ```
 
 ## Ver registros y detener
@@ -106,13 +168,14 @@ docker compose down
 |---|---|
 | `copy .env.example to .env` | Falta el paso 1 |
 | Puerto ocupado | Cambia `WEB_PORT` o `QR_PORT` en `.env` |
-| 401 después de un rato | El token dura 1 hora; vuelve a ingresar |
+| 401 en `curl` después de un rato | El token de acceso dura 15 minutos; vuelve a pedirlo |
+| Pide ingresar tras reiniciar | Las sesiones están en memoria |
 
 ## Desplegar en la nube (Google Cloud Run)
 
 > Estos comandos todavía no se han ejecutado contra una cuenta real.
 
-Requiere `gcloud` instalado, sesión iniciada y un proyecto con facturación.
+Ejecútalos en macOS, Linux o Cloud Shell. Requiere `gcloud` instalado, sesión iniciada y un proyecto con facturación.
 En Cloud Run no existe la red de Docker: los servicios se hablan por HTTPS.
 
 ```bash
@@ -124,7 +187,7 @@ gcloud run deploy ms-matrix-stats --source ms-matrix-stats --region us-central1 
 STATS_URL=$(gcloud run services describe ms-matrix-stats --region us-central1 --format 'value(status.url)')
 
 gcloud run deploy ms-matrix-qr --source ms-matrix-qr --region us-central1 \
-  --allow-unauthenticated --cpu-boost \
+  --allow-unauthenticated --cpu-boost --max-instances 1 \
   --set-env-vars JWT_SECRET=$JWT_SECRET,AUTH_USERNAME=demo,AUTH_PASSWORD=$AUTH_PASSWORD,STATS_URL=$STATS_URL
 QR_URL=$(gcloud run services describe ms-matrix-qr --region us-central1 --format 'value(status.url)')
 
@@ -158,6 +221,10 @@ sequenceDiagram
     U->>W: Usuario y contraseña
     W->>Q: POST /api/v1/auth/login
     Q-->>W: Token JWT
+
+    Note over W,Q: El refresh token queda en una cookie HttpOnly
+    W->>Q: POST /api/v1/auth/refresh (al recargar o si vence el token)
+    Q-->>W: Token nuevo y cookie nueva
 
     U->>W: Rotar y factorizar QR
     W->>Q: POST /api/v1/matrix/qr (Bearer)

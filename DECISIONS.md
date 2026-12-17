@@ -1,4 +1,4 @@
-# Decisiones técnicas (guía para la entrevista)
+# Decisiones técnicas
 
 ## Ambigüedades del enunciado
 
@@ -21,13 +21,18 @@
 - **JWT HS256:** secreto compartido, simple para dos servicios propios. Con más
   consumidores convendría RS256 para que solo el emisor pueda firmar.
 - **Token reenviado:** Node autoriza la petición original sin credenciales extra.
+- **Sesión:** token de acceso de 15 minutos en memoria y refresh token opaco de un
+  solo uso en cookie `HttpOnly` + `SameSite=Strict`. Reutilizar uno revoca la
+  sesión, con 10 s de margen para dos pestañas a la vez.
+- **Refresh tokens en memoria:** evita añadir una base de datos, pero obliga a
+  una sola instancia de Go (`--max-instances 1`). En producción irían en Redis.
 - **Nginx como puente:** un solo origen para el navegador, sin CORS.
 - **4 repositorios:** cada servicio se versiona y despliega por separado; la
   plataforma solo orquesta.
 
 ## Rendimiento
 
-Medido en una máquina local (Apple Silicon, Docker Desktop), antes y después de
+Medido en una máquina local con Docker Desktop, antes y después de
 optimizar. Son valores orientativos y varían entre ejecuciones.
 
 | Medición | Antes | Después |
@@ -40,8 +45,8 @@ optimizar. Son valores orientativos y varían entre ejecuciones.
 | Arranque en frío `ms-matrix-stats` | 408 ms | 350–370 ms |
 
 El arranque se mide desde `docker run` hasta el primer `/health`, e incluye la
-creación del contenedor. Para repetirlo: `docker compose run --rm bench` y
-`sh bench/coldstart.sh` (con `ms-matrix-qr` y `ms-matrix-stats` construidas).
+creación del contenedor. Para repetirlo: `docker compose run --rm performance-tests` y
+`sh performance-tests/container-cold-start.perf.sh` (con `ms-matrix-qr` y `ms-matrix-stats` construidas).
 
 Qué se hizo:
 

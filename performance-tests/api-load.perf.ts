@@ -1,4 +1,4 @@
-// Load test through the running platform. Run: docker compose run --rm bench
+// Load test through the running platform. Run: docker compose run --rm performance-tests
 const { BASE_URL = 'http://localhost:8080', AUTH_USERNAME, AUTH_PASSWORD } = process.env;
 
 const login = await fetch(`${BASE_URL}/api/v1/auth/login`, {
